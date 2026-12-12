@@ -1,0 +1,2 @@
+This is a plain text document.
+It is stored in document_text because it is not record-shaped.

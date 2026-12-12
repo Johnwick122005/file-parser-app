@@ -1,0 +1,37 @@
+{
+  "name": "file-parser-server",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "check-env": "node scripts/check-env.mjs",
+    "migrate": "psql \"$DATABASE_URL\" -f migrations/001_init.sql"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.0",
+    "@fastify/multipart": "^9.0.0",
+    "@llamaindex/liteparse": "^2.23.3",
+    "bullmq": "^6.7.13",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^16.4.7",
+    "fastify": "^5.0.0",
+    "ioredis": "^6.1.1",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "pg": "^8.13.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "msgpackr-extract@3.0.7": true
+  }
+}

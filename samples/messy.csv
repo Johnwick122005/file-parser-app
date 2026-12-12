@@ -1,0 +1,7 @@
+Full Name,Email Address,Sale Amount,Purchase Date,Is Active,Notes
+Alice Smith,ALICE@EXAMPLE.COM,"1,250.75",2026-01-15,yes,first order
+Bob Jones,bob@example.com,99.99,2026-01-16,no,second order
+Alice Smith,ALICE@EXAMPLE.COM,"1,250.75",2026-01-15,yes,first order
+,,, ,,
+Carol Lee,NOT-AN-EMAIL,50,2026-01-17,Y,malformed email
+Dave Brown,dave@example.com,"$2,000.50",2026-01-18,TRUE,currency symbol

@@ -1,0 +1,5 @@
+{
+  "query": "Alice Smith large amount email",
+  "limit": 5,
+  "scope": "all"
+}

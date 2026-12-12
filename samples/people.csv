@@ -1,0 +1,6 @@
+First Name,Last Name,Amount,Quantity,Date,Email
+Alice,Smith,"1,200.50",2,2026-01-15,ALICE@EXAMPLE.COM
+Bob,Jones,99.99,1,2026-01-16,bob@example.com
+Alice,Smith,"1,200.50",2,2026-01-15,ALICE@EXAMPLE.COM
+,,,,,
+Carol,Lee,50,3,2026-01-17,not-an-email

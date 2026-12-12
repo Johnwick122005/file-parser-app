@@ -1,0 +1,5 @@
+{
+  "query": "plain text document not record shaped",
+  "limit": 5,
+  "scope": "documents"
+}
