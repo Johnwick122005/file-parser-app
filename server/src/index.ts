@@ -4,6 +4,7 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { pool, runMigrations } from './db.js';
 import { uploadRoutes } from './routes/upload.js';
+import { adminRoutes } from './routes/admin.js';
 
 const app = Fastify({ logger: true });
 
@@ -16,6 +17,7 @@ await app.register(multipart, {
 app.decorate('pg', pool);
 
 app.register(uploadRoutes, { prefix: '/api' });
+app.register(adminRoutes); // Admin/monitoring routes at /admin
 
 const applied = await runMigrations();
 app.log.info({ migrations: applied }, 'database migrations applied');

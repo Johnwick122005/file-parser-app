@@ -16,6 +16,7 @@ import {
   getPreviewRows,
 } from '../db.js';
 import { ollamaChat, ollamaStatus, CHAT_MODEL } from '../ai/ollama.js';
+import { trackPipelineStart, trackPipelineStage } from '../routes/admin.js';
 import '../types.js';
 
 const SearchBody = z.object({
@@ -102,6 +103,8 @@ export async function uploadRoutes(app: FastifyInstance) {
     if (!file) return reply.code(400).send({ error: 'No file provided' });
     const extract = (request.query as { extract?: string }).extract !== 'false';
     const buffer = await file.toBuffer();
+    const previewFileId = -Date.now(); // negative ID for preview tracking
+    trackPipelineStart(previewFileId, `[PREVIEW] ${file.filename}`);
     try {
       const result = await processBuffer(buffer, file.filename, file.mimetype, {
         embedRecords: false,
@@ -109,7 +112,7 @@ export async function uploadRoutes(app: FastifyInstance) {
         fuzzy: false,
         checkDb: false,
         extract,
-      });
+      }, { fileId: previewFileId, filename: `[PREVIEW] ${file.filename}`, trackStage: trackPipelineStage });
       return reply.send({
         detected: result.detected,
         kind: result.kind,

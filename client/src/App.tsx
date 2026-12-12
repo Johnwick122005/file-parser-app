@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import MonitorDashboard from './MonitorDashboard';
 
 interface UploadRow {
   id: string;
@@ -44,7 +45,7 @@ interface AskResult {
   model: string;
 }
 
-type Tab = 'all' | 'queued' | 'processing' | 'done' | 'failed';
+type Tab = 'all' | 'queued' | 'processing' | 'done' | 'failed' | 'monitor';
 
 const API = '/api';
 const TABS: { key: Tab; label: string }[] = [
@@ -53,6 +54,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'processing', label: 'Processing' },
   { key: 'done', label: 'Completed' },
   { key: 'failed', label: 'Failed' },
+  { key: 'monitor', label: '🔍 Monitor' },
 ];
 
 export default function App() {
@@ -284,7 +286,6 @@ export default function App() {
 
       {notice && <p className="error">{notice}</p>}
 
-      <h2>Uploads</h2>
       <div className="tabs">
         {TABS.map((t) => (
           <button
@@ -297,121 +298,129 @@ export default function App() {
           </button>
         ))}
       </div>
-      <ul className="uploads">
-        {filtered.map((u) => (
-          <li key={u.id}>
-            <span className={`badge ${u.status}`}>{u.status}</span>{' '}
-            <strong>{u.filename}</strong>{' '}
-            <small>{u.record_count} rows</small>
-            {u.error && <span className="error"> — {u.error}</span>}
-            {(u.status === 'normalized' || u.status === 'parsed') && Number(u.record_count) > 0 && (
-              <button type="button" className="link" onClick={() => openRows(u)}>view rows</button>
-            )}
-          </li>
-        ))}
-        {filtered.length === 0 && <li className="empty">Nothing in this view yet.</li>}
-      </ul>
 
-      <h2>Semantic search</h2>
-      <form onSubmit={search} className="search-form">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="e.g. customer with a large invoice"
-          aria-label="Search query"
-        />
-        <select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)} aria-label="Scope">
-          <option value="all">All</option>
-          <option value="records">Records</option>
-          <option value="documents">Documents</option>
-        </select>
-        <button type="submit" disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
-      </form>
-      {matches && (
-        <ul className="matches">
-          {matches.map((m, i) => (
-            <li key={`${m.kind}-${m.id}-${i}`}>
-              <strong>{m.kind}</strong> · file #{m.file_id} · similarity {Number(m.similarity).toFixed(3)}
-              <pre>{JSON.stringify(m.payload, null, 2)}</pre>
-            </li>
-          ))}
-        </ul>
-      )}
+      {tab === 'monitor' ? (
+        <MonitorDashboard />
+      ) : (
+        <>
+          <h2>Uploads</h2>
+          <ul className="uploads">
+            {filtered.map((u) => (
+              <li key={u.id}>
+                <span className={`badge ${u.status}`}>{u.status}</span>{' '}
+                <strong>{u.filename}</strong>{' '}
+                <small>{u.record_count} rows</small>
+                {u.error && <span className="error"> — {u.error}</span>}
+                {(u.status === 'normalized' || u.status === 'parsed') && Number(u.record_count) > 0 && (
+                  <button type="button" className="link" onClick={() => openRows(u)}>view rows</button>
+                )}
+              </li>
+            ))}
+            {filtered.length === 0 && <li className="empty">Nothing in this view yet.</li>}
+          </ul>
 
-      <h2>Ask your files</h2>
-      <form onSubmit={ask} className="search-form">
-        <input
-          type="search"
-          value={askQuestion}
-          onChange={(e) => setAskQuestion(e.target.value)}
-          placeholder="e.g. What is the total amount for Acme Corp?"
-          aria-label="Ask question"
-        />
-        <button type="submit" disabled={asking || fileIds.length === 0}>
-          {asking ? 'Thinking…' : 'Ask'}
-        </button>
-      </form>
-      {fileIds.length === 0 && <p className="hint">Upload at least one file to enable questions.</p>}
-      {askResult && (
-        <div className="answer">
-          <p><strong>Q:</strong> {askResult.question}</p>
-          <p><strong>A:</strong> {askResult.answer}</p>
-          {askResult.sources.length > 0 && (
-            <details>
-              <summary>Sources ({askResult.sources.length})</summary>
-              <ul>
-                {askResult.sources.map((s, i) => (
-                  <li key={i}>{s.kind} #{s.id} (file {s.fileId}) — {s.similarity}</li>
-                ))}
-              </ul>
-            </details>
+          <h2>Semantic search</h2>
+          <form onSubmit={search} className="search-form">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="e.g. customer with a large invoice"
+              aria-label="Search query"
+            />
+            <select value={scope} onChange={(e) => setScope(e.target.value as typeof scope)} aria-label="Scope">
+              <option value="all">All</option>
+              <option value="records">Records</option>
+              <option value="documents">Documents</option>
+            </select>
+            <button type="submit" disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
+          </form>
+          {matches && (
+            <ul className="matches">
+              {matches.map((m, i) => (
+                <li key={`${m.kind}-${m.id}-${i}`}>
+                  <strong>{m.kind}</strong> · file #{m.file_id} · similarity {Number(m.similarity).toFixed(3)}
+                  <pre>{JSON.stringify(m.payload, null, 2)}</pre>
+                </li>
+              ))}
+            </ul>
           )}
-          <small>Model: {askResult.model}</small>
-        </div>
-      )}
 
-      {dialog && (
-        <div className="modal-backdrop" onClick={() => setDialog(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3>{dialog.title}</h3>
-              <button type="button" onClick={() => setDialog(null)}>Close</button>
-            </div>
-            {dialog.loading ? <p>Loading…</p> : (
-              <>
-                {dialog.headers.length > 0 && (
-                  <div className="table-scroll">
-                    <table>
-                      <thead><tr>{dialog.headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-                      <tbody>
-                        {dialog.rows.map((row, i) => (
-                          <tr key={i}>
-                            {dialog.headers.map((h) => <td key={h}>{String(row[h] ?? '')}</td>)}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                {dialog.quarantined.length > 0 && (
-                  <div className="quarantine">
-                    <h4>Quarantined rows</h4>
-                    {dialog.quarantined.map((q, i) => (
-                      <div key={i}>
-                        <code>{JSON.stringify(q.data)}</code>
-                        <small>{q.reasons?.map((r) => `${r.field}: ${r.message}`).join(', ')}</small>
-                      </div>
+          <h2>Ask your files</h2>
+          <form onSubmit={ask} className="search-form">
+            <input
+              type="search"
+              value={askQuestion}
+              onChange={(e) => setAskQuestion(e.target.value)}
+              placeholder="e.g. What is the total amount for Acme Corp?"
+              aria-label="Ask question"
+            />
+            <button type="submit" disabled={asking || fileIds.length === 0}>
+              {asking ? 'Thinking…' : 'Ask'}
+            </button>
+          </form>
+          {fileIds.length === 0 && <p className="hint">Upload at least one file to enable questions.</p>}
+          {askResult && (
+            <div className="answer">
+              <p><strong>Q:</strong> {askResult.question}</p>
+              <p><strong>A:</strong> {askResult.answer}</p>
+              {askResult.sources.length > 0 && (
+                <details>
+                  <summary>Sources ({askResult.sources.length})</summary>
+                  <ul>
+                    {askResult.sources.map((s, i) => (
+                      <li key={i}>{s.kind} #{s.id} (file {s.fileId}) — {s.similarity}</li>
                     ))}
-                  </div>
+                  </ul>
+                </details>
+              )}
+              <small>Model: {askResult.model}</small>
+            </div>
+          )}
+
+          {dialog && (
+            <div className="modal-backdrop" onClick={() => setDialog(null)}>
+              <div className="modal" onClick={(e) => e.stopPropagation()}>
+                <div className="modal-head">
+                  <h3>{dialog.title}</h3>
+                  <button type="button" onClick={() => setDialog(null)}>Close</button>
+                </div>
+                {dialog.loading ? <p>Loading…</p> : (
+                  <>
+                    {dialog.headers.length > 0 && (
+                      <div className="table-scroll">
+                        <table>
+                          <thead><tr>{dialog.headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+                          <tbody>
+                            {dialog.rows.map((row, i) => (
+                              <tr key={i}>
+                                {dialog.headers.map((h) => <td key={h}>{String(row[h] ?? '')}</td>)}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    {dialog.quarantined.length > 0 && (
+                      <div className="quarantine">
+                        <h4>Quarantined rows</h4>
+                        {dialog.quarantined.map((q, i) => (
+                          <div key={i}>
+                            <code>{JSON.stringify(q.data)}</code>
+                            <small>{q.reasons?.map((r) => `${r.field}: ${r.message}`).join(', ')}</small>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {dialog.headers.length === 0 && dialog.quarantined.length === 0 && (
+                      <p>No rows available for this file.</p>
+                    )}
+                  </>
                 )}
-                {dialog.headers.length === 0 && dialog.quarantined.length === 0 && (
-                  <p>No rows available for this file.</p>
-                )}
-              </>
-            )}
-          </div>
-        </div>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

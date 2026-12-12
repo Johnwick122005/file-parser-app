@@ -27,7 +27,7 @@ export async function fuzzyDedupe(
   embeddings: number[][],
   options: FuzzyOptions = {},
 ): Promise<boolean[]> {
-  const threshold = options.threshold ?? Number(process.env.FUZZY_DEDUPE_THRESHOLD ?? 0.98);
+  const threshold = options.threshold ?? Number(process.env.FUZZY_DEDUPE_THRESHOLD ?? 0.95);
   const kept: number[][] = [];
   const flags: boolean[] = [];
 

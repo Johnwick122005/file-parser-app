@@ -11,6 +11,7 @@ import {
 } from './db.js';
 import { redisConnection, type UploadJobData } from './queue.js';
 import { processBuffer } from './pipeline.js';
+import { trackPipelineStart, trackPipelineStage } from './routes/admin.js';
 
 await runMigrations();
 
@@ -19,6 +20,7 @@ const worker = new Worker<UploadJobData>(
   async (job) => {
     const { fileId, path, filename, mime } = job.data;
     await markFileStatus(fileId, 'processing');
+    trackPipelineStart(fileId, filename);
     try {
       const buffer = await readFile(path);
       const result = await processBuffer(buffer, filename, mime, {
@@ -27,7 +29,7 @@ const worker = new Worker<UploadJobData>(
         fuzzy: true,
         checkDb: true,
         extract: true,
-      });
+      }, { fileId, filename, trackStage: trackPipelineStage });
 
       if (result.kind === 'records') {
         await saveQuarantinedRows(fileId, result.quarantined ?? []);

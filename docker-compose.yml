@@ -64,7 +64,7 @@ services:
       OCR_LANG: eng
       OCR_DPI: "200"
       OCR_PDF_MIN_CHARS: "80"
-      FUZZY_DEDUPE_THRESHOLD: "0.98"
+      FUZZY_DEDUPE_THRESHOLD: "0.95"
       LLM_EXTRACT_ENABLED: "true"
       CSV_MAX_RECORD_SIZE: "100000"
       CSV_ENCODING: utf8
