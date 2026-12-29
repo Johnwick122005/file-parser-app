@@ -3,6 +3,7 @@
  * Run with: npm run check-env   (from the server directory)
  */
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,9 +23,22 @@ const results = [];
 const check = (name, ok, detail = '') => results.push({ name, ok, detail });
 const info = (name, detail) => results.push({ name, info: true, detail });
 
+function isNumericEnv(val) {
+  return typeof val === 'string' && val.trim() !== '' && Number.isFinite(Number(val));
+}
+
 function canResolve(requireFrom, pkg) {
   try {
     requireFrom.resolve(pkg);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function commandExists(cmd) {
+  try {
+    execFileSync(cmd, ['--version'], { stdio: 'ignore', timeout: 3000 });
     return true;
   } catch {
     return false;
@@ -75,6 +89,7 @@ function portFree(port) {
 const major = Number(process.versions.node.split('.')[0]);
 check('Node.js >= 20 (Fastify 5 requirement)', major >= 20, `Node ${process.versions.node}`);
 info('Host', `${os.type()} ${os.release()} (${os.arch()})`);
+info('OCR binaries', `tesseract=${commandExists('tesseract') ? 'found' : 'missing'}, pdftoppm=${commandExists('pdftoppm') ? 'found' : 'missing'}`);
 
 // --- Project files -------------------------------------------------------
 if (existsSync(path.join(serverDir, '.env'))) {
@@ -84,7 +99,7 @@ if (existsSync(path.join(serverDir, '.env'))) {
 } else {
   check('server/.env exists', false);
 }
-check('SQL migrations exist', ['001_init.sql', '002_embeddings.sql', '003_ollama_embeddings.sql', '004_queue_and_validation.sql']
+check('SQL migrations exist', ['001_init.sql', '002_embeddings.sql', '003_ollama_embeddings.sql', '004_queue_and_validation.sql', '005_parsed_json.sql', '006_document_chunks.sql']
   .every((f) => existsSync(path.join(serverDir, 'migrations', f))));
 check('server build output exists', existsSync(path.join(serverDir, 'dist', 'index.js')));
 if (existsSync(path.join(clientDir, 'dist', 'index.html'))) {
@@ -94,17 +109,32 @@ if (existsSync(path.join(clientDir, 'dist', 'index.html'))) {
 }
 
 // --- Environment variables ----------------------------------------------
-const { DATABASE_URL, REDIS_URL, PORT, MAX_FILE_SIZE_MB, CSV_MAX_RECORD_SIZE, CSV_ENCODING, DOCX_TIMEOUT_MS, OCR_BACKEND, LITEPARSE_POOL_SIZE, LITEPARSE_PARSE_TIMEOUT_MS, LITEPARSE_MODEL_DIR, OCR_OUTPUT_FORMAT } = process.env;
+const {
+  DATABASE_URL,
+  REDIS_URL,
+  OLLAMA_BASE_URL,
+  PORT,
+  MAX_FILE_SIZE_MB,
+  CSV_MAX_RECORD_SIZE,
+  CSV_ENCODING,
+  DOCX_TIMEOUT_MS,
+  OCR_BACKEND,
+  LITEPARSE_POOL_SIZE,
+  LITEPARSE_PARSE_TIMEOUT_MS,
+  LITEPARSE_MODEL_DIR,
+  OCR_OUTPUT_FORMAT,
+} = process.env;
+
 check('DATABASE_URL is set', Boolean(DATABASE_URL));
 check('REDIS_URL is set', Boolean(REDIS_URL));
-check('PORT is a number', Number.isFinite(Number(PORT)), String(PORT));
-check('MAX_FILE_SIZE_MB is a number', Number.isFinite(Number(MAX_FILE_SIZE_MB)), String(MAX_FILE_SIZE_MB));
-check('CSV_MAX_RECORD_SIZE is a number', Number.isFinite(Number(CSV_MAX_RECORD_SIZE)), String(CSV_MAX_RECORD_SIZE));
+check('PORT is a number', isNumericEnv(PORT), String(PORT));
+check('MAX_FILE_SIZE_MB is a number', isNumericEnv(MAX_FILE_SIZE_MB), String(MAX_FILE_SIZE_MB));
+check('CSV_MAX_RECORD_SIZE is a number', isNumericEnv(CSV_MAX_RECORD_SIZE), String(CSV_MAX_RECORD_SIZE));
 check('CSV_ENCODING is set', Boolean(CSV_ENCODING));
-check('DOCX_TIMEOUT_MS is a number', Number.isFinite(Number(DOCX_TIMEOUT_MS)), String(DOCX_TIMEOUT_MS));
+check('DOCX_TIMEOUT_MS is a number', isNumericEnv(DOCX_TIMEOUT_MS), String(DOCX_TIMEOUT_MS));
 check('OCR_BACKEND is set', Boolean(OCR_BACKEND));
-check('LITEPARSE_POOL_SIZE is a number', Number.isFinite(Number(LITEPARSE_POOL_SIZE)), String(LITEPARSE_POOL_SIZE));
-check('LITEPARSE_PARSE_TIMEOUT_MS is a number', Number.isFinite(Number(LITEPARSE_PARSE_TIMEOUT_MS)), String(LITEPARSE_PARSE_TIMEOUT_MS));
+check('LITEPARSE_POOL_SIZE is a number', isNumericEnv(LITEPARSE_POOL_SIZE), String(LITEPARSE_POOL_SIZE));
+check('LITEPARSE_PARSE_TIMEOUT_MS is a number', isNumericEnv(LITEPARSE_PARSE_TIMEOUT_MS), String(LITEPARSE_PARSE_TIMEOUT_MS));
 check('LITEPARSE_MODEL_DIR is set', Boolean(LITEPARSE_MODEL_DIR));
 check('OCR_OUTPUT_FORMAT is set', Boolean(OCR_OUTPUT_FORMAT));
 
@@ -123,7 +153,7 @@ const serverRequire = createRequire(path.join(serverDir, 'package.json'));
 const serverDeps = [
   'fastify', '@fastify/cors', '@fastify/multipart', 'pg', 'dotenv',
   'csv-parse', 'xlsx', 'zod', 'pdfjs-dist', 'mammoth',
-  'bullmq', 'ioredis',
+  '@llamaindex/liteparse', 'bullmq', 'ioredis',
   ...(process.env.NODE_ENV === 'production' ? [] : ['typescript', 'tsx']),
 ];
 const missingServer = serverDeps.filter((pkg) => !canResolve(serverRequire, pkg));
@@ -155,6 +185,18 @@ if (REDIS_URL) {
     check(`TCP ${redisUrl.hostname}:${redisUrl.port || 6379} reachable (Redis)`, reachable);
   } catch {
     check('REDIS_URL is parseable', false, REDIS_URL);
+  }
+}
+
+// --- Ollama connectivity (best effort) ------------------------------------
+if (OLLAMA_BASE_URL) {
+  try {
+    const ollamaUrl = new URL(OLLAMA_BASE_URL);
+    const port = Number(ollamaUrl.port || (ollamaUrl.protocol === 'https:' ? 443 : 80));
+    const reachable = await tcpReachable(ollamaUrl.hostname, port);
+    info(`Ollama (${ollamaUrl.hostname}:${port})`, reachable ? 'reachable' : 'not reachable (AI features will degrade gracefully)');
+  } catch {
+    check('OLLAMA_BASE_URL is parseable', false, OLLAMA_BASE_URL);
   }
 }
 

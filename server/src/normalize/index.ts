@@ -16,8 +16,20 @@ export interface NormalizeOptions {
 
 export interface NormalizeResult {
   rows: Record<string, unknown>[];
+  rowNumbers: number[];
   dropped: number;
   rules: Record<string, FieldRule>;
+}
+
+/** Canonical JSON key for exact dedupe: recursively sorts keys and distinguishes NaN from null. */
+function canonicalKey(value: unknown): string {
+  if (typeof value === 'number' && Number.isNaN(value)) return '"__NaN__"';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalKey).join(',')}]`;
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalKey(v)}`).join(',')}}`;
 }
 
 export function normalizeRows(
@@ -33,33 +45,42 @@ export function normalizeRows(
   } = options;
 
   const headerRows = raw.map((r) => normalizeHeaders(r, snakeCaseKeys));
-  // Decide emptiness BEFORE coercion: coercion can turn an empty cell into `false` or `null`.
+  // Decide emptiness BEFORE coercion: coercion can turn an empty cell into a default or null.
   const emptyBefore = headerRows.map((row) =>
-    Object.values(row).every((v) => v === null || v === undefined || v === ''),
+    Object.values(row).every(
+      (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === ''),
+    ),
   );
   const rules = doInfer ? inferRules(headerRows, explicitRules) : explicitRules;
-  let rows = headerRows.map((r) => coerceRow(r, rules));
+
+  let indexed = headerRows.map((r, i) => ({
+    row: coerceRow(r, rules),
+    rowNumber: i + 1,
+    empty: emptyBefore[i],
+  }));
 
   if (dropEmptyRows) {
-    rows = rows.filter((_, i) => !emptyBefore[i]);
+    indexed = indexed.filter((item) => !item.empty);
   }
 
-  let dropped = raw.length - rows.length;
+  let dropped = raw.length - indexed.length;
 
   if (dedupe) {
-    const beforeDedupe = rows.length;
+    const beforeDedupe = indexed.length;
     const seen = new Set<string>();
-    rows = rows.filter((r) => {
-      // Sort keys so rows with identical values in a different order still dedupe.
-      const key = JSON.stringify(
-        Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b))),
-      );
+    indexed = indexed.filter((item) => {
+      const key = canonicalKey(item.row);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-    dropped += beforeDedupe - rows.length;
+    dropped += beforeDedupe - indexed.length;
   }
 
-  return { rows, dropped, rules };
+  return {
+    rows: indexed.map((item) => item.row),
+    rowNumbers: indexed.map((item) => item.rowNumber),
+    dropped,
+    rules,
+  };
 }

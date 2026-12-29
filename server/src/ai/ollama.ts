@@ -1,8 +1,10 @@
 /** Minimal client for the local Ollama HTTP API (chat + embeddings). */
 const BASE = (process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434').replace(/\/+$/, '');
-export const CHAT_MODEL = process.env.OLLAMA_CHAT_MODEL ?? 'llama3.1:8b';
+export const CHAT_MODEL = process.env.OLLAMA_CHAT_MODEL ?? 'llama3.2:1b';
 export const EMBED_MODEL = process.env.OLLAMA_EMBED_MODEL ?? 'nomic-embed-text';
-const TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS ?? 180_000);
+
+const rawTimeout = Number(process.env.OLLAMA_TIMEOUT_MS ?? 180_000);
+const TIMEOUT_MS = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 180_000;
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -47,7 +49,11 @@ export async function ollamaEmbed(texts: string[]): Promise<number[][]> {
   }
   return vectors.map((vector: unknown) => {
     if (!Array.isArray(vector)) throw new Error('Ollama returned a malformed embedding');
-    return vector.map(Number);
+    return vector.map((val) => {
+      const n = Number(val);
+      if (!Number.isFinite(n)) throw new Error('Ollama returned non-finite embedding value');
+      return n;
+    });
   });
 }
 
@@ -65,8 +71,22 @@ export async function ollamaChat(messages: ChatMessage[]): Promise<string> {
 }
 
 /** Best-effort status used by /api/health; never throws. */
-export async function ollamaStatus(): Promise<{ baseUrl: string; chatModel: string; embedModel: string; models: string[]; reachable: boolean; error?: string }> {
-  const info: { baseUrl: string; chatModel: string; embedModel: string; models: string[]; reachable: boolean; error?: string } = {
+export async function ollamaStatus(): Promise<{
+  baseUrl: string;
+  chatModel: string;
+  embedModel: string;
+  models: string[];
+  reachable: boolean;
+  error?: string;
+}> {
+  const info: {
+    baseUrl: string;
+    chatModel: string;
+    embedModel: string;
+    models: string[];
+    reachable: boolean;
+    error?: string;
+  } = {
     baseUrl: BASE,
     chatModel: CHAT_MODEL,
     embedModel: EMBED_MODEL,

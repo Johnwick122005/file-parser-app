@@ -43,11 +43,11 @@ async function asJson(res) {
   }
 }
 
-/** Tracks any 5xx response (and transport failures) as a fatal problem. */
+/** Tracks any non-2xx response (or transport failure) as a problem. */
 async function request(url, options, label) {
   try {
     const res = await fetch(url, options);
-    if (res.status >= 500) problems.push(`${label}: HTTP ${res.status}`);
+    if (!res.ok) problems.push(`${label}: HTTP ${res.status}`);
     return res;
   } catch (err) {
     problems.push(`${label}: request failed (${err.message})`);
@@ -70,6 +70,11 @@ async function main() {
   const health = healthRes ? await asJson(healthRes) : null;
   console.log(`health -> HTTP ${healthRes?.status ?? 'ERR'} ok=${health?.ok ?? '-'} database=${health?.database ?? '-'}`);
   if (health?.ollama !== undefined) console.log(`  ollama=${JSON.stringify(health.ollama)}`);
+
+  // --- Admin stats --------------------------------------------------------
+  const adminRes = await request(`${BASE}/api/admin/queue/stats`, {}, 'admin queue stats');
+  const adminStats = adminRes ? await asJson(adminRes) : null;
+  console.log(`admin queue stats -> HTTP ${adminRes?.status ?? 'ERR'} ${JSON.stringify(adminStats)}`);
 
   // --- Preview ------------------------------------------------------------
   console.log('\nPreview:');
@@ -99,6 +104,7 @@ async function main() {
     } else {
       const error = data?.error ? ` error=${String(data.error).slice(0, 120)}` : '';
       console.log(`${sample.file} -> not queued${error} (HTTP ${res?.status ?? 'ERR'})`);
+      problems.push(`upload ${sample.file}: expected HTTP 202 with fileId`);
     }
   }
 
@@ -147,6 +153,9 @@ async function main() {
       `${u.file} -> status=${record?.status ?? 'missing'} ` +
         `record_count=${record?.record_count ?? 0}${error}`,
     );
+    if (!record || record.status === 'failed') {
+      problems.push(`${u.file}: terminal status=${record?.status ?? 'missing'}${error}`);
+    }
   }
   if (pending.length > 0) {
     for (const u of pending) {
@@ -161,7 +170,7 @@ async function main() {
     for (const p of problems) console.log(`  - ${p}`);
     process.exitCode = 1;
   } else {
-    console.log('\nOK: no 5xx responses and all uploads reached a terminal state.');
+    console.log('\nOK: all requests succeeded and all uploads completed cleanly.');
   }
 }
 

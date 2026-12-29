@@ -1,31 +1,65 @@
-import { z } from 'zod/v4';
+import { z } from 'zod';
 
 export type FieldRule =
   | { type: 'string'; required?: boolean; max?: number; default?: string }
   | { type: 'number'; required?: boolean; default?: number }
-  | { type: 'boolean' }
-  | { type: 'date'; outputFormat?: 'iso' }
-  | { type: 'enum'; values: readonly string[]; default?: string }
-  | { type: 'email' }
-  | { type: 'phone'; country?: string };
+  | { type: 'boolean'; required?: boolean }
+  | { type: 'date'; required?: boolean; outputFormat?: 'iso' }
+  | { type: 'enum'; required?: boolean; values: readonly string[]; default?: string }
+  | { type: 'email'; required?: boolean }
+  | { type: 'phone'; required?: boolean; country?: string };
 
-// Small Zod coercion/transform helpers. They only normalize values that are
-// already present in the row; rule keys are never injected.
 const asText = z.coerce.string();
-const asBool = z.union([z.boolean(), z.number(), z.string()]).transform((value) => {
-  if (typeof value === 'string') {
-    return ['1', 'true', 't', 'yes', 'y'].includes(value.trim().toLowerCase());
-  }
-  return typeof value === 'number' ? value === 1 : value;
-});
+
+const TRUE_STRINGS = new Set(['1', 'true', 't', 'yes', 'y']);
+const FALSE_STRINGS = new Set(['0', 'false', 'f', 'no', 'n']);
+
+function isBlank(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+}
 
 function coerceNumber(value: unknown, fallback: number | undefined): number {
-  const raw = typeof value === 'number'
-    ? value
-    : String(value).trim().replace(/[$,\s]/g, '');
-  const parsed = z.coerce.number().safeParse(raw);
-  // Keep NaN so validateRows can quarantine a genuinely bad number.
-  return parsed.success ? parsed.data : (fallback ?? NaN);
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : (fallback ?? NaN);
+  }
+  const raw = String(value).trim().replace(/[$€£₹,\s]/g, '');
+  // Guard against currency-only strings like "$" stripping to "", which Number("") turns into 0.
+  if (raw === '') return fallback ?? NaN;
+  const parsed = Number(raw);
+  // Keep NaN so validateRows can quarantine genuinely invalid numbers.
+  return Number.isFinite(parsed) ? parsed : (fallback ?? NaN);
+}
+
+function coerceBoolean(value: unknown): unknown {
+  if (isBlank(value)) return null;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (value === 1) return true;
+    if (value === 0) return false;
+    return value;
+  }
+  if (typeof value === 'string') {
+    const s = value.trim().toLowerCase();
+    if (TRUE_STRINGS.has(s)) return true;
+    if (FALSE_STRINGS.has(s)) return false;
+    // Preserve unrecognized strings so validateRows quarantines them instead of silently turning into false.
+    return value.trim();
+  }
+  return value;
+}
+
+function coerceDate(value: unknown): unknown {
+  // Never pass null/empty into Date coercion (new Date(null) === 1970-01-01T00:00:00.000Z).
+  if (isBlank(value)) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? String(value) : value.toISOString();
+  }
+  const parsed = z.coerce.date().safeParse(value);
+  if (parsed.success && !Number.isNaN(parsed.data.getTime())) {
+    return parsed.data.toISOString();
+  }
+  // Keep invalid non-empty date values so validateRows quarantines them.
+  return typeof value === 'string' ? value.trim() : String(value);
 }
 
 /** Coerces only fields that actually exist in the row — never injects rule keys. */
@@ -40,7 +74,7 @@ export function coerceRow(
     const value = out[field];
     switch (rule.type) {
       case 'number': {
-        if (value === null || value === undefined || String(value).trim() === '') {
+        if (isBlank(value)) {
           out[field] = rule.default ?? null;
           break;
         }
@@ -48,13 +82,11 @@ export function coerceRow(
         break;
       }
       case 'boolean': {
-        const parsed = asBool.safeParse(value);
-        out[field] = parsed.success ? parsed.data : false;
+        out[field] = coerceBoolean(value);
         break;
       }
       case 'date': {
-        const parsed = z.coerce.date().safeParse(value);
-        out[field] = parsed.success ? parsed.data.toISOString() : null;
+        out[field] = coerceDate(value);
         break;
       }
       case 'string': {
@@ -64,18 +96,33 @@ export function coerceRow(
         break;
       }
       case 'enum': {
-        const s = asText.parse(value ?? '').trim().toLowerCase();
-        out[field] = rule.values.find((v) => v.toLowerCase() === s) ?? rule.default ?? null;
+        if (isBlank(value)) {
+          out[field] = rule.default ?? null;
+          break;
+        }
+        const s = asText.parse(value).trim();
+        const matched = rule.values.find((v) => v.toLowerCase() === s.toLowerCase());
+        out[field] = matched ?? rule.default ?? s;
         break;
       }
       case 'email': {
+        if (isBlank(value)) {
+          out[field] = null;
+          break;
+        }
         // Do not silently null invalid emails — validateRows quarantines them.
-        out[field] = z.string().trim().toLowerCase().parse(String(value ?? ''));
+        out[field] = String(value).trim().toLowerCase();
         break;
       }
       case 'phone': {
-        const digits = asText.parse(String(value ?? '')).replace(/[^\d+]/g, '');
-        out[field] = digits.length >= 7 ? digits : null;
+        if (isBlank(value)) {
+          out[field] = null;
+          break;
+        }
+        const raw = String(value).trim();
+        const digits = raw.replace(/[^\d+]/g, '');
+        // Preserve invalid non-empty phone strings so validateRows quarantines them.
+        out[field] = digits.replace(/[^\d]/g, '').length >= 7 ? digits : raw;
         break;
       }
     }

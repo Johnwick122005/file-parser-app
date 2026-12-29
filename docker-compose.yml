@@ -47,32 +47,44 @@ services:
 
   server:
     build: ./server
+    env_file:
+      - path: ./server/.env
+        required: false
     environment: &app-env
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/fileparser
       REDIS_URL: redis://redis:6379
       PORT: 3001
       HOST: 0.0.0.0
       CORS_ORIGIN: http://localhost:5173
-      MAX_FILE_SIZE_MB: 25
+      MAX_FILE_SIZE_MB: 100
       UPLOAD_DIR: /app/uploads
+      DB_POOL_MAX: "20"
+      DB_QUERY_TIMEOUT_MS: "300000"
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_CHAT_MODEL: llama3.2:1b
       OLLAMA_EMBED_MODEL: nomic-embed-text
-      OLLAMA_TIMEOUT_MS: "180000"
+      OLLAMA_TIMEOUT_MS: "300000"
       EMBEDDING_DIM: 768
       OCR_ENABLED: "true"
       OCR_LANG: eng
       OCR_DPI: "200"
       OCR_PDF_MIN_CHARS: "80"
-      FUZZY_DEDUPE_THRESHOLD: "0.95"
+      OCR_TIMEOUT_MS: "300000"
+      FUZZY_DEDUPE_THRESHOLD: "0.99"
       LLM_EXTRACT_ENABLED: "true"
-      CSV_MAX_RECORD_SIZE: "100000"
+      EXTRACT_MAX_CHARS: "24000"
+      CSV_MAX_RECORD_SIZE: "500000"
       CSV_ENCODING: utf8
-      DOCX_TIMEOUT_MS: "30000"
-      OCR_BACKEND: tesseract
+      DOCX_TIMEOUT_MS: "60000"
+      EXCEL_MAX_ROWS: "500000"
+      OCR_BACKEND: llamaparse
+      OCR_FALLBACK_BACKEND: ocria-nano
+      LLAMAPARSE_TIER: agentic
+      LLAMAPARSE_TIMEOUT_MS: "300000"
       LITEPARSE_POOL_SIZE: "4"
-      LITEPARSE_PARSE_TIMEOUT_MS: "15000"
+      LITEPARSE_PARSE_TIMEOUT_MS: "120000"
       LITEPARSE_MODEL_DIR: /app/.cache/liteparse
+      XDG_DATA_HOME: /app/.cache
       OCR_OUTPUT_FORMAT: markdown
     volumes:
       - uploads:/app/uploads
@@ -93,9 +105,12 @@ services:
   worker:
     build: ./server
     command: node dist/worker.js
+    env_file:
+      - path: ./server/.env
+        required: false
     environment:
       <<: *app-env
-      WORKER_CONCURRENCY: "2"
+      WORKER_CONCURRENCY: "4"
     volumes:
       - uploads:/app/uploads
     depends_on:

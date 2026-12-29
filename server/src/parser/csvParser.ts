@@ -16,6 +16,21 @@ export interface CsvParseOptions {
   delimiter?: string;
 }
 
+function resolveEncoding(raw: string | undefined): BufferEncoding {
+  const candidate = (raw ?? 'utf8').trim();
+  return Buffer.isEncoding(candidate) ? (candidate as BufferEncoding) : 'utf8';
+}
+
+function deduplicateHeaders(headers: string[]): string[] {
+  const seen = new Map<string, number>();
+  return headers.map((raw, i) => {
+    const base = String(raw ?? '').trim() || `column_${i + 1}`;
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return count === 0 ? base : `${base}_${count + 1}`;
+  });
+}
+
 /**
  * Parse CSV/TSV bytes into records. Malformed records are skipped (not fatal) and
  * reported through `skipped` so callers can surface them instead of losing data silently.
@@ -24,7 +39,7 @@ export async function parseCsv(
   buffer: Buffer,
   options: CsvParseOptions = {},
 ): Promise<CsvParseResult> {
-  const encoding = (process.env.CSV_ENCODING || 'utf8') as BufferEncoding;
+  const encoding = resolveEncoding(process.env.CSV_ENCODING);
   const configuredMax = Number(process.env.CSV_MAX_RECORD_SIZE ?? 0);
   const maxRecordSize = Number.isFinite(configuredMax) && configuredMax > 0
     ? Math.floor(configuredMax)
@@ -35,7 +50,7 @@ export async function parseCsv(
     parse(
       buffer,
       {
-        columns: true,
+        columns: (header: string[]) => deduplicateHeaders(header),
         skip_empty_lines: true,
         trim: true,
         bom: true,

@@ -1,5 +1,12 @@
 node_modules/
 dist/
 .env
+.cache/
+uploads/
 *.log
+*.tsbuildinfo
+*.zip
 .DS_Store
+/0.26.0
+/CONTEXT.md
+/scripts/

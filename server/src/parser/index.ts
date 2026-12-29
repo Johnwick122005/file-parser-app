@@ -4,14 +4,44 @@ import { parseJson } from './jsonParser.js';
 import { parsePdf } from './pdfParser.js';
 import { parseDocx } from './docxParser.js';
 import { parseText } from './textParser.js';
-import { detectKind, type DetectedKind } from './detect.js';
-import { ocrEnabled, ocrImage, ocrPdf, pdfNeedsOcr, ocrProvider } from './ocr.js';
+import {
+  detectImageExtension,
+  detectKind,
+  extractExtension,
+  type DetectedKind,
+} from './detect.js';
+import {
+  defaultWantMarkdown,
+  isRichCloudPrimary,
+  ocrDocument,
+  ocrEnabled,
+  ocrProvider,
+} from './ocr.js';
 
 export type ParsedResult =
   | { kind: 'records'; rows: Record<string, unknown>[]; meta?: Record<string, unknown> }
   | { kind: 'document'; text: string; meta?: Record<string, unknown> };
 
 export { detectKind, type DetectedKind };
+
+function mimeForImageExt(ext: string): string {
+  switch (ext) {
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'bmp':
+      return 'image/bmp';
+    case 'tif':
+    case 'tiff':
+      return 'image/tiff';
+    default:
+      return 'image/png';
+  }
+}
 
 export async function parseByKind(
   kind: DetectedKind,
@@ -30,32 +60,70 @@ export async function parseByKind(
       return parseExcel(buffer);
     case 'json':
       return parseJson(buffer);
-    case 'pdf': {
-      const parsed = await parsePdf(buffer);
-      if (parsed.kind !== 'document') return parsed;
-      const pageCount = Number(parsed.meta?.pageCount ?? 0);
-      if (!pdfNeedsOcr(parsed.text, pageCount)) return parsed;
-      const ocr = await ocrPdf(buffer);
+    case 'pdf':
+      // Native PDF pass here; pipeline.ts upgrades to LlamaParse / ocria-nano full parsing.
+      return parsePdf(buffer);
+    case 'docx': {
+      // When LlamaParse is primary, parse DOCX with full tables, diagrams, and layout; fall back to mammoth.
+      if (isRichCloudPrimary()) {
+        try {
+          const rich = await ocrDocument(buffer, {
+            markdown: defaultWantMarkdown(),
+            filename: filename.endsWith('.docx') ? filename : `${filename}.docx`,
+            mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          });
+          return {
+            kind: 'document',
+            text: rich.text,
+            meta: {
+              pageCount: rich.pageCount,
+              richParsed: true,
+              ocr: false,
+              ocrBackend: rich.meta?.ocrBackend ?? ocrProvider().name,
+              ...(rich.meta ?? {}),
+            },
+          };
+        } catch (err) {
+          console.warn('[parser] Cloud DOCX parse failed, falling back to local mammoth:', err);
+        }
+      }
+      return parseDocx(buffer);
+    }
+    case 'pptx': {
+      const rich = await ocrDocument(buffer, {
+        markdown: defaultWantMarkdown(),
+        filename: filename.endsWith('.pptx') ? filename : `${filename}.pptx`,
+        mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      });
       return {
         kind: 'document',
-        text: ocr.text,
+        text: rich.text,
         meta: {
-          pageCount: ocr.pageCount,
-          ocr: true,
-          ocrBackend: ocrProvider().name,
-          nativeTextChars: parsed.text.trim().length,
+          pageCount: rich.pageCount,
+          richParsed: true,
+          ocr: false,
+          ocrBackend: rich.meta?.ocrBackend ?? ocrProvider().name,
+          ...(rich.meta ?? {}),
         },
       };
     }
-    case 'docx':
-      return parseDocx(buffer);
     case 'image': {
       if (!ocrEnabled()) throw new Error('Image uploads require OCR_ENABLED=true');
-      const ext = filename.toLowerCase().split('.').pop() ?? 'png';
+      const ext = detectImageExtension(buffer) ?? (extractExtension(filename) || 'png');
+      const rich = await ocrDocument(buffer, {
+        markdown: defaultWantMarkdown(),
+        filename: filename.includes('.') ? filename : `image.${ext}`,
+        mime: mimeForImageExt(ext),
+      });
       return {
         kind: 'document',
-        text: await ocrImage(buffer, ext),
-        meta: { ocr: true, ocrBackend: ocrProvider().name },
+        text: rich.text,
+        meta: {
+          pageCount: rich.pageCount || 1,
+          ocr: true,
+          ocrBackend: rich.meta?.ocrBackend ?? ocrProvider().name,
+          ...(rich.meta ?? {}),
+        },
       };
     }
     default:

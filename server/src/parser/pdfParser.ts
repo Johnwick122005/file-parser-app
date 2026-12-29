@@ -1,7 +1,7 @@
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { ParsedResult } from './index.js';
 
-/** Native-text PDF pass. Per-page character counts let callers decide which pages need OCR. */
+/** Full native-text PDF pass with per-page text and character counts (no page or char truncation). */
 export async function parsePdf(buffer: Buffer): Promise<ParsedResult> {
   // pdf.js transfers typed arrays to its worker, so hand it a copy of the bytes.
   const loadingTask = getDocument({ data: new Uint8Array(buffer) });
@@ -16,11 +16,16 @@ export async function parsePdf(buffer: Buffer): Promise<ParsedResult> {
       const page = await doc.getPage(i);
       try {
         const content = await page.getTextContent();
-        const pageText = content.items
-          .map((item) => ('str' in item && typeof item.str === 'string' ? item.str : ''))
-          .join(' ');
-        chunks.push(pageText);
-        pageChars.push(pageText.trim().length);
+        let pageText = '';
+        for (const item of content.items) {
+          if ('str' in item && typeof item.str === 'string') {
+            pageText += item.str;
+            pageText += 'hasEOL' in item && item.hasEOL ? '\n' : ' ';
+          }
+        }
+        const cleaned = pageText.trim();
+        chunks.push(cleaned);
+        pageChars.push(cleaned.length);
       } finally {
         page.cleanup();
       }
@@ -42,6 +47,11 @@ export async function parsePdf(buffer: Buffer): Promise<ParsedResult> {
       meta: {
         pageCount: doc.numPages,
         pageChars,
+        pages: chunks.map((pageText, idx) => ({
+          page: idx + 1,
+          chars: pageChars[idx] ?? pageText.length,
+          text: pageText,
+        })),
         ...(info ? { info } : {}),
       },
     };

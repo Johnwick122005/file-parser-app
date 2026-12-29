@@ -87,6 +87,13 @@ Migrations in `server/migrations/*.sql` run automatically on both API and worker
 | `POST` | `/api/search` | `{ query, limit, scope }` — scope: `all`, `records`, `documents` |
 | `POST` | `/api/ask` | `{ question, fileIds?, limit }` — RAG over uploaded content |
 | `GET` | `/api/health` | Liveness + database + Ollama status |
+| `GET` | `/api/admin/queue/stats` | BullMQ queue counts (waiting, active, completed, failed, delayed, paused) |
+| `GET` | `/api/admin/queue/jobs` | Recent BullMQ jobs and progress |
+| `GET` | `/api/admin/workers` | Active worker metrics (concurrency, processed, failed) |
+| `GET` | `/api/admin/pipeline/stages` | Aggregated recent pipeline stages (shared via Redis) |
+| `GET` | `/api/admin/pipeline/timeline` | Chronological stage events across API & worker |
+| `GET` | `/api/admin/db/stats` | Table row counts and total upload size |
+| `GET` | `/api/admin/logs` | Recent server & worker log lines |
 
 ## Configuration
 
@@ -104,7 +111,7 @@ Migrations in `server/migrations/*.sql` run automatically on both API and worker
 | `OLLAMA_EMBED_MODEL` | `nomic-embed-text` | 768-dim embedding model |
 | `EMBEDDING_DIM` | `768` | Must match the pgvector columns |
 | `OCR_ENABLED`, `OCR_LANG`, `OCR_DPI`, `OCR_PDF_MIN_CHARS`, `OCR_TIMEOUT_MS` | `true`, `eng`, `200`, `80`, `120000` | OCR tier |
-| `FUZZY_DEDUPE_THRESHOLD` | `0.98` | Cosine similarity cutoff for near-duplicates |
+| `FUZZY_DEDUPE_THRESHOLD` | `0.95` | Cosine similarity cutoff for near-duplicates |
 | `LLM_EXTRACT_ENABLED`, `EXTRACT_MAX_CHARS` | `true`, `6000` | Schema-guided extraction |
 | `WORKER_CONCURRENCY` | `2` | Parallel jobs per worker |
 | `CSV_MAX_RECORD_SIZE` | `100000` | Max CSV record size (bytes) |
@@ -113,8 +120,9 @@ Migrations in `server/migrations/*.sql` run automatically on both API and worker
 | `OCR_BACKEND` | `tesseract` | OCR provider: `tesseract` \| `liteparse` \| `ocria-nano` |
 | `LITEPARSE_POOL_SIZE` | `4` | LiteParse worker pool size |
 | `LITEPARSE_PARSE_TIMEOUT_MS` | `15000` | LiteParse parse timeout (ms) |
-| `LITEPARSE_MODEL_DIR` | `/app/.cache/liteparse` | Model cache directory |
+| `LITEPARSE_MODEL_DIR` | `./.cache/liteparse` | Model cache directory (`/app/.cache/liteparse` in Docker) |
 | `OCR_OUTPUT_FORMAT` | `markdown` | LiteParse output: `markdown` \| `text` \| `json` |
+| `ADMIN_TOKEN` | *(unset)* | Optional bearer / `x-admin-token` secret protecting `/api/admin/*` |
 
 `npm run check-env` (from `server/`) verifies toolchain, env vars, dependencies, migrations,
 ports, Redis and PostgreSQL reachability.
@@ -123,7 +131,6 @@ ports, Redis and PostgreSQL reachability.
 
 - Statuses: `queued → processing → normalized | parsed | failed`.
 - Embeddings are best-effort: if Ollama is unavailable, uploads still persist without vectors.
-- `pdf-parse` v1 has an ESM debug-mode side effect; `pdfParser.ts` imports
-  `pdf-parse/lib/pdf-parse.js` directly (type shim in `src/types/pdf-parse.d.ts`).
+- Digital PDFs are parsed with `pdfjs-dist` (per-page text counts); sparse pages fall back to OCR.
+- Legacy binary `.doc` files are not supported (OOXML `.docx` only).
 - `BIGSERIAL`/`COUNT` values come back as strings from `node-postgres`.
-- Known dependency advisories remain: csv-parse (moderate), xlsx (high, no npm fix), zod (high).
